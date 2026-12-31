@@ -559,7 +559,7 @@ function renderMentor() {
     <li>Nobody shares passwords, not even with you.</li>
   </ul>
   <section class="signup" id="signup"><h2 style="margin-top:0">Sign-ups are open</h2>
-    <p>Fill this in and we’ll get back to you by email.</p>
+    <p>Fill this in and we’ll email you back.</p>
     <form id="sform" onsubmit="return mentorSignup(event)">
       <div class="frow"><label>Your name<input id="s-name" required autocomplete="name"></label>
         <label>Grade<select id="s-grade" required><option value="">Pick one</option><option>9th</option><option>10th</option><option>11th</option><option>12th</option></select></label></div>
@@ -670,27 +670,49 @@ function signupRestore() {
     if (v !== undefined) { if (el.type === 'checkbox') el.checked = v; else el.value = v; }
     el.addEventListener(el.type === 'checkbox' ? 'change' : 'input', () => { store['signup:' + id] = el.type === 'checkbox' ? el.checked : el.value; save(); }); });
 }
-function mentorSignup(e) {
+async function mentorSignup(e) {
   e.preventDefault();
   const v = id => document.getElementById(id).value.trim();
   const help = [['s-math', 'Math'], ['s-code', 'Code'], ['s-biz', 'Business']].filter(([id]) => document.getElementById(id).checked).map(x => x[1]).join(', ') || 'Not sure yet';
   const subject = `NOVA mentor sign-up: ${v('s-name')}`;
   const body = [`Name: ${v('s-name')}`, `Grade: ${v('s-grade')}`, `School: ${v('s-school')}`, `Email: ${v('s-email')}`, `Can help with: ${help}`, `Free: ${v('s-when') || '-'}`, '', `Why I want to mentor:`, v('s-why') || '-'].join('\n');
+  const btn = document.querySelector('#sform button[type=submit]');
+  const d = document.getElementById('sdone');
+  btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    // FormSubmit forwards the answers to SIGNUP_EMAIL
+    const r = await fetch(`https://formsubmit.co/ajax/${SIGNUP_EMAIL}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ Name: v('s-name'), Grade: v('s-grade'), School: v('s-school'), Email: v('s-email'), 'Can help with': help, 'Free each week': v('s-when') || '-', 'Why they want to mentor': v('s-why') || '-', _subject: subject, _replyto: v('s-email'), _template: 'table' })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || String(j.success) !== 'true') throw new Error(j.message || 'not sent');
+    d.hidden = false;
+    d.innerHTML = `<b>Thanks, you’re signed up!</b><p>We’ll email you at ${esc(v('s-email'))}.</p>`;
+    document.getElementById('sform').hidden = true;
+    SFIELDS.forEach(id => { delete store['signup:' + id]; }); save();
+  } catch (err) {
+    signupByEmail(subject, body);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Sign up';
+  }
+  return false;
+}
+function signupByEmail(subject, body) {
   const href = `mailto:${SIGNUP_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   const d = document.getElementById('sdone');
   d.hidden = false;
-  d.innerHTML = `<b>Last step: send it.</b><p>Your sign-up goes to us by email. Press the button to open it in your email app, then hit send.</p>
+  d.innerHTML = `<b>That didn’t go through. You can send it by email instead.</b><p>Press the button to open it in your email app, then hit send.</p>
     <div class="actions"><a class="btn dark" href="${href}">Open in my email app</a><button class="btn ghost" type="button" id="scopy">Copy the message</button></div>
-    <p class="hint">If the button doesn’t open anything, copy the message and email it to <b>${SIGNUP_EMAIL}</b>.</p>`;
+    <p class="hint">Or copy the message and email it to <b>${SIGNUP_EMAIL}</b>.</p>`;
   document.getElementById('scopy').onclick = async () => {
     const text = `To: ${SIGNUP_EMAIL}\nSubject: ${subject}\n\n${body}`;
     try { await navigator.clipboard.writeText(text); } catch (err) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (x) {} t.remove(); }
     document.getElementById('scopy').textContent = 'Copied';
   };
   d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  return false;
 }
-
 const FOUNDERS = [['Ananya Sharda', 'President', '#2B5FC9'], ['Sahiti Bisht', 'Vice President', '#12795C'], ['Ridha Maliyakkal', 'Outreach', '#B5531A']];
 function renderFounders() {
   layout(false, 'founders');
